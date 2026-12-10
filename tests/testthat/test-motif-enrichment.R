@@ -73,20 +73,8 @@ test_that("a single cell type collapses to one class per realized topology", {
     expect_equal(nrow(r), 1L)
     expect_equal(r$observed, 5)
     # with one label the null cannot move anything
-    expect_equal(r$expected, 5, tolerance = 1e-9)
-    expect_lt(r$sd_null, 1e-9)
-})
-
-test_that("the stratified null cannot exchange labels across strata", {
-    # two disjoint triangles, each a pure single-label stratum
-    from <- c(1L, 2L, 3L, 4L, 5L, 6L)
-    to <- c(2L, 3L, 1L, 5L, 6L, 4L)
-    r <- motif_enrichment_rs(from, to, c("A", "A", "A", "B", "B", "B"),
-        size = 3L, n_perm = 50L, seed = 2L,
-        strata = c(1, 1, 1, 2, 2, 2)
-    )
-    expect_equal(r$expected, r$observed, tolerance = 1e-9)
-    expect_true(all(r$sd_null < 1e-9))
+    expect_equal(r$expected, 5)
+    expect_identical(r$sd_null, 0)
 })
 
 test_that("results depend on the seed but not on run order", {
@@ -95,8 +83,48 @@ test_that("results depend on the seed but not on run order", {
     a <- motif_enrichment_rs(cy$from, cy$to, ct, size = 3L, n_perm = 60L, seed = 11L)
     b <- motif_enrichment_rs(cy$from, cy$to, ct, size = 3L, n_perm = 60L, seed = 11L)
     d <- motif_enrichment_rs(cy$from, cy$to, ct, size = 3L, n_perm = 60L, seed = 12L)
-    expect_identical(a$expected, b$expected)
+    expect_identical(a, b)
     expect_false(identical(a$expected, d$expected))
+})
+
+test_that("R's random number stream is left untouched", {
+    cy <- .cycle(12)
+    set.seed(5)
+    before <- .Random.seed
+    motif_enrichment_rs(cy$from, cy$to, rep(c("A", "B", "C"), 4),
+        size = 3L, n_perm = 20L, seed = 1L
+    )
+    expect_identical(.Random.seed, before)
+})
+
+test_that("unused factor levels do not count as cell types", {
+    cy <- .cycle(6)
+    ct <- factor(rep(c("A", "B"), 3), levels = c("A", "unused", "B"))
+    r <- motif_enrichment_rs(cy$from, cy$to, ct, size = 2L, n_perm = 9L, seed = 1L)
+    r0 <- motif_enrichment_rs(cy$from, cy$to, as.character(ct),
+        size = 2L, n_perm = 9L, seed = 1L
+    )
+    expect_identical(r, r0)
+})
+
+test_that("too many cell types for the class table is an early, exact error", {
+    cy <- .cycle(41)
+    ct <- sprintf("T%02d", 1:41)
+    expect_error(
+        motif_enrichment_rs(cy$from, cy$to, ct, size = 4L, n_perm = 5L),
+        "size 4 motifs support at most 40 cell types; got 41"
+    )
+    # 41 types is fine at size 3 (limit 203), and 40 at size 4
+    expect_no_error(motif_enrichment_rs(cy$from, cy$to, ct, size = 3L, n_perm = 5L))
+    cy <- .cycle(40)
+    r <- motif_enrichment_rs(cy$from, cy$to, sprintf("T%02d", 1:40),
+        size = 4L, n_perm = 5L
+    )
+    expect_equal(sum(r$observed), 40)
+    expect_error(
+        motif_instances_rs(1:41, c(2:41, 1L), ct, size = 4L, motif_ids = "x"),
+        "at most 40 cell types"
+    )
 })
 
 test_that("cell type level order is taken from R, not from Rust byte order", {

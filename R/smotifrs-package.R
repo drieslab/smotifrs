@@ -1,16 +1,10 @@
-#' smotifrs: Rust backend for smotif motif enumeration
+#' smotifrs: Rust backend for smotif motif enrichment
 #'
-#' Drop-in Rust acceleration for the [smotif] R package: parallel
-#' enumeration of size-2 / size-3 / size-4 motifs in spatial omics
-#' graphs, plus direct parquet I/O for million-cell datasets.
+#' Rust kernels for the [smotif] R package: enumeration of size-2, size-3 and
+#' size-4 cell-type-labelled motifs in spatial networks, permutation nulls
+#' (label, stratified, conditional on the pairwise composition), and direct
+#' reading of disk-backed edge stores and Arrow streams.
 #'
 #' @keywords internal
-#' @importFrom data.table := .N .SD as.data.table data.table is.data.table setDT
+#' @importFrom data.table data.table
 "_PACKAGE"
-
-# Suppress R CMD check NOTEs for data.table column references used via NSE.
-utils::globalVariables(c(
-  "cell_id", "instance_id", "motif_id", "orbit_id",
-  "observed", "expected", "sd_null", "p_enrich", "p_deplete", "p_adj", "z",
-  ".N", ".SD", "."
-))

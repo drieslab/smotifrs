@@ -99,6 +99,11 @@ impl<'a> SwapChain<'a> {
         }
     }
 
+    /// The current pairwise type table.
+    pub fn table(&self) -> &[i64] {
+        &self.table
+    }
+
     /// Fraction of nodes whose label differs from the observed assignment.
     /// A chain that is too cold barely moves; this is how far it actually got.
     pub fn displaced(&self) -> f64 {
@@ -153,11 +158,7 @@ mod tests {
     use super::*;
 
     fn mk(n: usize, edges: &[(u32, u32)], cts: Vec<&str>) -> SpatialGraphRs {
-        let ids: Vec<String> = (0..n).map(|i| format!("c{}", i)).collect();
-        let s: Vec<u32> = edges.iter().map(|e| e.0).collect();
-        let t: Vec<u32> = edges.iter().map(|e| e.1).collect();
-        SpatialGraphRs::build(ids, cts.into_iter().map(String::from).collect(), &s, &t)
-            .unwrap()
+        crate::graph::graph_from_labels(n, edges, &cts)
     }
 
     #[test]

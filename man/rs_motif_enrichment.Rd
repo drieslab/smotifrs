@@ -17,7 +17,10 @@ rs_motif_enrichment(
   strata,
   anchored_on,
   null_kind,
-  cond_temp
+  cond_temp,
+  cond_chains,
+  cond_burnin,
+  cond_thin
 )
 }
 \description{

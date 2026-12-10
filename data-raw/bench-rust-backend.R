@@ -1,7 +1,7 @@
 # Benchmark behind vignettes/rust-backend.Rmd section 4.
 #
 # Writes vignettes/bench/results.csv and vignettes/bench/meta.dcf, which the
-# vignette reads instead of re-running this (~15 min, ~6 GB). Run from the
+# vignette reads instead of re-running this (about a minute). Run from the
 # package root against an installed smotifrs:
 #
 #   Rscript data-raw/bench-rust-backend.R
@@ -53,24 +53,31 @@ bench_median <- function(fn) {
   apply(runs, 1L, stats::median)
 }
 
+# motif_enrichment() with 200 label permutations. The pure-R backend covers
+# size 3 only; size 4 is Rust alone.
+n_perm <- 200L
 sizes <- c(small = 2500L, medium = 10000L, large = 30000L)
 out <- list()
 for (sz_name in names(sizes)) {
   n <- sizes[[sz_name]]
   message("building synthetic graph: ", n, " cells")
   sg_n <- make_synthetic(n)
-  for (motif_size in c(3L, 4L)) {
-    for (backend in c("igraph", "rust")) {
-      label <- sprintf("%s/N=%d/size=%d/%s", sz_name, n, motif_size, backend)
-      message("  ", label)
-      m <- bench_median(
-        function() find_motifs(sg_n, size = motif_size, backend = backend)
-      )
-      out[[length(out) + 1L]] <- data.frame(
-        label = label, elapsed = m[["elapsed"]], r_peak_mb = m[["r_peak_mb"]],
-        backend = backend, N = n, motif_size = motif_size, sz_name = sz_name
-      )
-    }
+  cases <- list(c(3L, "r"), c(3L, "rust"), c(4L, "rust"))
+  for (case in cases) {
+    motif_size <- as.integer(case[[1L]])
+    backend <- case[[2L]]
+    label <- sprintf("%s/N=%d/size=%d/%s", sz_name, n, motif_size, backend)
+    message("  ", label)
+    m <- bench_median(
+      function() {
+        motif_enrichment(sg_n, size = motif_size, n_perm = n_perm,
+                         backend = backend)
+      }
+    )
+    out[[length(out) + 1L]] <- data.frame(
+      label = label, elapsed = m[["elapsed"]], r_peak_mb = m[["r_peak_mb"]],
+      backend = backend, N = n, motif_size = motif_size, sz_name = sz_name
+    )
   }
 }
 bench <- do.call(rbind, out)

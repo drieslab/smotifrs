@@ -120,11 +120,7 @@ mod tests {
     use crate::graph::SpatialGraphRs;
 
     fn mk(n: usize, edges: &[(u32, u32)]) -> SpatialGraphRs {
-        let ids: Vec<String> = (0..n).map(|i| format!("c{}", i)).collect();
-        let cts: Vec<String> = (0..n).map(|_| "A".to_string()).collect();
-        let s: Vec<u32> = edges.iter().map(|e| e.0).collect();
-        let t: Vec<u32> = edges.iter().map(|e| e.1).collect();
-        SpatialGraphRs::build(ids, cts, &s, &t).unwrap()
+        crate::graph::graph_from_labels(n, edges, &vec!["A"; n])
     }
 
     fn count(g: &SpatialGraphRs, k: usize) -> usize {

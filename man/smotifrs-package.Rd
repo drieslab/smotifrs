@@ -4,11 +4,12 @@
 \name{smotifrs-package}
 \alias{smotifrs}
 \alias{smotifrs-package}
-\title{smotifrs: Rust backend for smotif motif enumeration}
+\title{smotifrs: Rust backend for smotif motif enrichment}
 \description{
-Drop-in Rust acceleration for the \link[smotif:smotif]{smotif} R package: parallel
-enumeration of size-2 / size-3 / size-4 motifs in spatial omics
-graphs, plus direct parquet I/O for million-cell datasets.
+Rust kernels for the \link[smotif:smotif]{smotif} R package: enumeration of size-2, size-3 and
+size-4 cell-type-labelled motifs in spatial networks, permutation nulls
+(label, stratified, conditional on the pairwise composition), and direct
+reading of disk-backed edge stores and Arrow streams.
 }
 \author{
 \strong{Maintainer}: Ruben Dries \email{rdries@bu.edu}
