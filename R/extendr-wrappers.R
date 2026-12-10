@@ -5,23 +5,6 @@
 #' @useDynLib smotifrs, .registration = TRUE
 NULL
 
-#' Internal smoke-test entry point used during package build.
-#'
-#' @keywords internal
-hello_world <- function() .Call(wrap__hello_world)
-
-#' Internal FFI: find motifs from R-supplied vectors. Use the
-#' user-facing [`find_motifs_rs()`] wrapper instead.
-#'
-#' @keywords internal
-rs_find_motifs <- function(cell_ids, cell_types, edge_source, edge_target, size, colored, anchored_on) .Call(wrap__rs_find_motifs, cell_ids, cell_types, edge_source, edge_target, size, colored, anchored_on)
-
-#' Internal FFI: read nodes/edges parquet directly in Rust and find
-#' motifs. Use the user-facing [`find_motifs_from_parquet()`] wrapper.
-#'
-#' @keywords internal
-rs_find_motifs_from_parquet <- function(nodes_path, edges_path, size, colored, anchored_on_idx) .Call(wrap__rs_find_motifs_from_parquet, nodes_path, edges_path, size, colored, anchored_on_idx)
-
 #' Internal FFI: enumerate motifs and test enrichment in one call, returning
 #' only per-class statistics. Per-instance data never crosses into R.
 #'
@@ -30,18 +13,19 @@ rs_find_motifs_from_parquet <- function(nodes_path, edges_path, size, colored, a
 #' two backends from disagreeing under different locale collations.
 #'
 #' @keywords internal
-rs_motif_enrichment <- function(n_nodes, type_codes, type_levels, edge_source, edge_target, size, n_perm, seed, strata, anchored_on, null_kind, cond_temp) .Call(wrap__rs_motif_enrichment, n_nodes, type_codes, type_levels, edge_source, edge_target, size, n_perm, seed, strata, anchored_on, null_kind, cond_temp)
+rs_motif_enrichment <- function(n_nodes, type_codes, type_levels, edge_source, edge_target, size, n_perm, seed, strata, anchored_on, null_kind, cond_temp, cond_chains, cond_burnin, cond_thin) .Call(wrap__rs_motif_enrichment, n_nodes, type_codes, type_levels, edge_source, edge_target, size, n_perm, seed, strata, anchored_on, null_kind, cond_temp, cond_chains, cond_burnin, cond_thin)
 
-#' Internal FFI: vertices of instances belonging to named motif classes.
+#' Internal FFI: vertices of instances belonging to named motif classes, at
+#' most `max_per_class` of each (0 for no cap), sampled uniformly.
 #'
 #' @keywords internal
-rs_motif_instances <- function(n_nodes, type_codes, type_levels, edge_source, edge_target, size, motif_ids, max_per_class) .Call(wrap__rs_motif_instances, n_nodes, type_codes, type_levels, edge_source, edge_target, size, motif_ids, max_per_class)
+rs_motif_instances <- function(n_nodes, type_codes, type_levels, edge_source, edge_target, size, motif_ids, max_per_class, seed) .Call(wrap__rs_motif_instances, n_nodes, type_codes, type_levels, edge_source, edge_target, size, motif_ids, max_per_class, seed)
 
 #' Internal FFI: motif enrichment read straight from a GiottoDisk
 #' `parquetEdgeStore`, without materializing the graph in R.
 #'
 #' @keywords internal
-rs_motif_enrichment_edge_store <- function(nodes_path, edges_path, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp) .Call(wrap__rs_motif_enrichment_edge_store, nodes_path, edges_path, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp)
+rs_motif_enrichment_edge_store <- function(nodes_path, edges_path, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp, cond_chains, cond_burnin, cond_thin) .Call(wrap__rs_motif_enrichment_edge_store, nodes_path, edges_path, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp, cond_chains, cond_burnin, cond_thin)
 
 #' Internal FFI: motif enrichment over an Arrow stream of edges.
 #'
@@ -51,7 +35,12 @@ rs_motif_enrichment_edge_store <- function(nodes_path, edges_path, type_codes, t
 #' pending subset is honoured without this package knowing what a store is.
 #'
 #' @keywords internal
-rs_motif_enrichment_stream <- function(stream_addr, int_ids, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp) .Call(wrap__rs_motif_enrichment_stream, stream_addr, int_ids, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp)
+rs_motif_enrichment_stream <- function(stream_addr, int_ids, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp, cond_chains, cond_burnin, cond_thin) .Call(wrap__rs_motif_enrichment_stream, stream_addr, int_ids, type_codes, type_levels, size, n_perm, seed, null_kind, cond_temp, cond_chains, cond_burnin, cond_thin)
+
+#' Internal FFI: largest number of cell types supported at a motif size.
+#'
+#' @keywords internal
+rs_max_cell_types <- function(size) .Call(wrap__rs_max_cell_types, size)
 
 #' Internal FFI: node ids and int codes from a `parquetEdgeStore` sidecar.
 #'

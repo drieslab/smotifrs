@@ -12,7 +12,11 @@ motif_enrichment_stream(
   n_perm = 1000L,
   seed = 1L,
   null = c("label", "conditional"),
-  cond_temp = 1
+  cond_temp = 1,
+  cond_chains = 4L,
+  cond_burnin = 20L,
+  cond_thin = 2L,
+  cond_tol = 0.5
 )
 }
 \arguments{
@@ -29,11 +33,35 @@ stream never uses are ignored.}
 
 \item{size}{motif size: 2, 3 or 4.}
 
-\item{n_perm, seed}{permutation count and seed.}
+\item{n_perm}{number of label permutations.}
+
+\item{seed}{integer seed. Results depend only on the seed and the arguments,
+never on the number of threads or their scheduling. R's own random number
+stream is not touched.}
 
 \item{null}{\code{"label"} or \code{"conditional"}.}
 
-\item{cond_temp}{Metropolis temperature for the conditional null.}
+\item{cond_temp}{Metropolis temperature for \code{null = "conditional"}, in edges
+of pairwise-table deviation. Lower holds the table tighter but mixes more
+slowly. The default of 1 is the calibrated setting; raising it loosens the
+constraint and, once the null's pairwise table drifts away from the
+observed one, produces false positives (see \code{cond_tol}).}
+
+\item{cond_chains}{number of independent chains the conditional null runs.
+The \code{n_perm} draws are split evenly over them. It is part of the result:
+for a given seed the output depends on \code{cond_chains} but never on the
+number of threads.}
+
+\item{cond_burnin}{swap proposals per node a chain makes before its first
+draw.}
+
+\item{cond_thin}{swap proposals per node a chain makes between consecutive
+draws.}
+
+\item{cond_tol}{tolerance on \code{cond_drift} above which the conditional null
+warns that it did not hold the pairwise table. In simulations of purely
+pairwise structure, runs with a drift below 0.5 were calibrated (2-4\% of
+tests at p < 0.05) and runs above it were not (16\% and up).}
 }
 \value{
 a \code{data.table} in the same shape as \code{\link[=motif_enrichment_rs]{motif_enrichment_rs()}}.

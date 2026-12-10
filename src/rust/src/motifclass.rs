@@ -1,9 +1,9 @@
 //! Exact canonical forms for colored motifs of size 2, 3 and 4.
 //!
-//! The previous scheme sorted vertices by `(degree, color)`, which is not a
-//! canonical form: a colored C4 `A-B-A-B` and `A-A-B-B` both reduce to degrees
-//! `(2,2,2,2)` and sorted colors `A-A-B-B`, so two structurally different
-//! motifs collided on one id. The same happens for diamonds and paws.
+//! Sorting vertices by `(degree, color)` is not a canonical form: a colored C4
+//! `A-B-A-B` and `A-A-B-B` both reduce to degrees `(2,2,2,2)` and sorted colors
+//! `A-A-B-B`, so two structurally different motifs would collide on one id. The
+//! same happens for diamonds and paws.
 //!
 //! Here the canonical form is exact, and nothing is hard-coded per topology:
 //!
@@ -119,7 +119,7 @@ pub fn pack_colors(c: &[u32; 4], k: usize) -> u64 {
     out
 }
 
-#[inline]
+#[cfg(test)]
 pub fn unpack_colors(key: u64, k: usize) -> [u32; 4] {
     let mut out = [0u32; 4];
     for i in 0..k {
@@ -152,7 +152,6 @@ pub fn canonical_color_key(slot_colors: &[u32; 4], auts: &[[u8; 4]], k: usize) -
 #[derive(Debug, Clone)]
 pub struct Topology {
     pub canon: u8,
-    pub k: usize,
     pub auts: Vec<[u8; 4]>,
     pub name: &'static str,
 }
@@ -219,7 +218,6 @@ pub fn topologies(k: usize) -> Vec<Topology> {
         seen.push(canon);
         out.push(Topology {
             canon,
-            k,
             auts: automorphisms(canon, k),
             name: name_of(canon, k),
         });

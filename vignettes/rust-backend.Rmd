@@ -18,37 +18,23 @@ knitr::opts_chunk$set(
 )
 ```
 
-`smotifrs` is the Rust-accelerated companion to [smotif]. It exposes the
-same enumeration API for size-2 / size-3 / size-4 motifs but runs the
-inner loops on a compact CSR adjacency in Rust, and can read
-`nodes.parquet` / `edges.parquet` directly without materializing a
-`SpatialGraph` in R memory. This vignette shows how to install both
-packages, swap backends with a single argument, read parquet directly
-in Rust, and benchmark the speed/memory tradeoff at three dataset
-sizes. A short list of natural next steps closes the tutorial.
+`smotifrs` holds the Rust kernels behind `smotif::motif_enrichment()` and
+`smotif::motif_instances()`. It enumerates the connected induced subgraphs
+of size 2, 3 or 4 once, classifies each one exactly (topology plus cell
+types up to the topology's symmetries), and then recounts the classes under
+each null draw. Per-instance data never reaches R.
 
 ## 1. Installation
 
-Both packages are needed: `smotif` for the data model and downstream
-analyses, `smotifrs` for the Rust kernels.
-
 ```r
-# 1. Install smotif (R-only, fast)
-remotes::install_github("drieslab/smotif")
-
-# 2. Install smotifrs — RECOMMENDED: pre-built binary (no Rust toolchain)
 install.packages(
-  "smotifrs",
+  c("smotif", "smotifrs"),
   repos = c("https://drieslab.r-universe.dev", getOption("repos"))
 )
-
-# 2a. Source install (only if you have cargo + rustc on your PATH)
-# remotes::install_github("drieslab/smotifrs")
 ```
 
-The R-universe path downloads a pre-compiled `.so` / `.dylib` / `.dll`
-matching your platform, so users who don't want to deal with Rust never
-have to. Source builds remain available for power users who do.
+R-universe serves pre-compiled binaries, so no Rust toolchain is needed.
+A source install needs `cargo` and `rustc`.
 
 ```{r load, message = FALSE}
 library(smotif)
@@ -56,85 +42,89 @@ library(smotifrs)
 library(ggplot2)
 ```
 
-## 2. Quickstart: a one-line backend swap
+## 2. Through smotif
 
-Anywhere you'd call `smotif::find_motifs(sg, ...)`, pass
-`backend = "rust"`. The output is a `Motifs` object identical in
-schema to the R backend — every downstream consumer (null models,
-gene association, niche comparison) works unchanged.
+With smotifrs installed, `motif_enrichment()` uses it automatically.
 
 ```{r quickstart}
 ext <- system.file("extdata", "workshop_xenium", package = "smotif")
 sg <- read_spatial_graph(file.path(ext, "nodes.parquet"),
                          file.path(ext, "edges.parquet"))
-sg
-
-m_ig <- find_motifs(sg, size = 3L, backend = "igraph")
-m_rs <- find_motifs(sg, size = 3L, backend = "rust")
-
-# Bit-for-bit parity on the catalog.
-identical(
-  m_ig$catalog[order(motif_id), .(motif_id, count)],
-  m_rs$catalog[order(motif_id), .(motif_id, count)]
-)
+e3 <- motif_enrichment(sg, size = 3L, n_perm = 200L)
+attr(e3, "backend")
+head(e3[, .(motif_id, observed, expected, z, p_adj)], 5)
 ```
 
-**What's happening under the hood.** `smotif`'s pure-R backend builds an
-igraph object and runs `data.table` joins to enumerate triangles and
-wedges. `smotifrs` instead constructs a compact compressed-sparse-row
-adjacency in Rust (sorted neighbor lists per vertex), then runs:
+At sizes 2 and 3 the pure-R backend gives the same observed counts and a
+null that agrees in distribution (the two backends draw different
+permutations, so the numbers are not identical for a given seed):
 
-* **size 2** — vectorized over edges with packed integer color keys.
-* **size 3 closed** — sorted-merge triangle intersection: for every
-  edge `u-v` with `u < v`, walk `N(u) ∩ N(v)` keeping only `w > v`.
-* **size 3 open** — for each center, every unordered pair of
-  neighbors that is *not itself* an edge (one O(1) hash lookup against
-  an `ahash` packed-edge set).
-* **size 4** — extend every connected 3-subgraph by a fourth vertex,
-  dedupe with `u128`-packed keys, classify by `(n_edges, sorted
-  degrees)` into one of `{path, claw, cycle, paw, diamond, K4}`.
-
-Canonical motif labels (sort vertices by `(degree-in-motif, color)`)
-match the R kernel byte-for-byte, which is why the parity check passes.
-
-## 3. Direct parquet I/O — for million-cell datasets
-
-For graphs that don't fit comfortably in R memory, skip the
-`SpatialGraph` round-trip. `find_motifs_from_parquet()` reads
-nodes.parquet and edges.parquet directly via `arrow-rs`, builds the
-CSR in Rust, and returns the motif catalog without ever allocating
-the bulk node/edge data on R's heap.
-
-```{r parquet-direct}
-m_direct <- find_motifs_from_parquet(
-  file.path(ext, "nodes.parquet"),
-  file.path(ext, "edges.parquet"),
-  size = 3L
-)
-identical(
-  m_direct$catalog[order(motif_id), count],
-  m_rs$catalog[order(motif_id), count]
-)
+```{r parity}
+e3_r <- motif_enrichment(sg, size = 3L, n_perm = 200L, backend = "r")
+m <- merge(e3[, .(motif_id, observed, expected)],
+           e3_r[, .(motif_id, observed, expected)], by = "motif_id")
+identical(m$observed.x, m$observed.y)
+summary(m$expected.x / m$expected.y)
 ```
 
-The motif catalog and incidence tables are small (one row per motif
-type and one per vertex-instance respectively) so they round-trip back
-to R cheaply. The expensive 1M+ row edges table stays in Rust.
+Size 4, the conditional null and `motif_instances()` exist only here.
 
-## 4. Benchmark: three synthetic kNN graphs
+## 3. Without a SpatialGraph
 
-We generate three random spatial graphs at increasing sizes and time
-both backends at sizes 3 and 4. The R-side memory peak is read from
-`gc()`'s `"max used"` column and tells a clean story: the Rust backend
-keeps the graph out of R's heap, so it costs near-zero R memory.
+`motif_enrichment_rs()` takes plain vectors, so any package can call it:
 
-The benchmark takes about 15 minutes and 6 GB, so it is not run when
-this vignette builds. The numbers below come from
+```{r plain}
+ids <- sg$nodes$cell_id
+e4 <- motif_enrichment_rs(
+  from = match(sg$edges$source, ids),
+  to = match(sg$edges$target, ids),
+  cell_type = sg$nodes$cell_type,
+  size = 4L, n_perm = 100L
+)
+nrow(e4)
+attr(e4, "n_instances")
+```
+
+For networks kept on disk there are two more entry points, neither of which
+builds the graph in R: `motif_enrichment_edge_store()` reads a GiottoDisk
+`parquetEdgeStore` by path, and `motif_enrichment_stream()` pulls edges from
+an Arrow stream, so a pending subset of a store is honoured.
+
+## 4. The conditional null and its diagnostics
+
+`null = "conditional"` asks whether a motif is enriched beyond what the
+pairwise composition of the network explains. It holds the table of edge
+counts per pair of cell types close to the observed one with Metropolis
+chains over label swaps. The result carries what the chains did:
+
+```{r conditional}
+ec <- motif_enrichment_rs(
+  from = match(sg$edges$source, ids),
+  to = match(sg$edges$target, ids),
+  cell_type = sg$nodes$cell_type,
+  size = 3L, n_perm = 200L, null = "conditional",
+  cond_temp = 0.25, cond_thin = 50L, cond_burnin = 500L
+)
+unlist(attributes(ec)[c("cond_drift", "cond_dev", "cond_accept", "cond_moved")])
+```
+
+`cond_drift` is the one to read first. It measures how far the null's mean
+pairwise table sits from the observed one; above `cond_tol` (default 0.5) a
+warning says the constraint did not hold, and the fix is a lower
+`cond_temp`. The default temperature of 1 suits weakly structured networks
+and is too high for strongly segregated cell types such as these. At a
+lower temperature the chains accept fewer swaps, so `cond_thin` and
+`cond_burnin` are raised to keep the draws apart (`cond_moved` is the
+fraction of labels displaced; a second warning fires when the chains barely
+move). The number of chains (`cond_chains`) is fixed by the caller, so a
+seed gives the same result on any number of threads.
+
+## 5. Benchmark
+
+Three synthetic kNN graphs, `motif_enrichment()` with 200 label
+permutations. The numbers come from
 [`data-raw/bench-rust-backend.R`](https://github.com/drieslab/smotifrs/blob/main/data-raw/bench-rust-backend.R),
-which CI re-runs on each release (or on demand) and commits to
-`vignettes/bench/`. Each time is the median of several repetitions.
-Absolute times depend on the machine; the rust/igraph speedup is the
-stable comparison.
+which CI re-runs on each release and commits to `vignettes/bench/`.
 
 ```{r bench-load}
 bench <- data.table::fread(file.path("bench", "results.csv"))
@@ -147,117 +137,23 @@ Measured at smotifrs commit `r meta$commit` on `r meta$date`
 `r meta$rustc`; median of `r meta$reps` runs).
 
 ```{r bench-table}
-bench[, .(label, elapsed_s = round(elapsed, 2),
+bench[, .(N, motif_size, backend, elapsed_s = round(elapsed, 2),
           r_peak_mb = round(r_peak_mb, 1))]
 ```
 
-### 4a. Speedup vs dataset size
-
-For each motif size, the Rust backend's win grows with N because the R
-backend allocates increasingly large intermediate `data.table`s during
-joins, while the Rust CSR + ahash lookups stay constant-factor.
-
 ```{r time-plot, fig.width = 7, fig.height = 4.2}
 ggplot(bench,
-       aes(x = N, y = elapsed, color = backend, linetype = backend,
-           shape = backend)) +
+       aes(x = N, y = elapsed, color = backend, shape = backend)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 2.4) +
-  facet_wrap(~ paste("size", motif_size), scales = "free_y") +
+  facet_wrap(~ paste("size", motif_size)) +
   scale_x_log10() +
   scale_y_log10() +
-  scale_color_manual(values = c(igraph = "#888888", rust = "#d73027")) +
+  scale_color_manual(values = c(r = "#888888", rust = "#d73027")) +
   labs(x = "number of cells", y = "elapsed time (s, log scale)",
-       title = "Wall-clock: pure-R igraph vs Rust backend") +
+       title = "motif_enrichment(), 200 permutations") +
   theme_minimal(base_size = 10)
 ```
 
-```{r speedup-table}
-sp <- data.table::dcast(bench,
-                        sz_name + N + motif_size ~ backend,
-                        value.var = "elapsed")
-sp[, speedup := round(igraph / rust, 2)]
-sp[, .(sz_name, N, motif_size,
-       igraph_s = round(igraph, 2),
-       rust_s   = round(rust, 2),
-       speedup)]
-```
-
-### 4b. R-side memory peak
-
-Pure R routes pass through `data.table` joins that materialize every
-candidate motif as a row before deduplication; the Rust backend keeps
-the graph in its own heap and only ships the final catalog/incidence
-back to R. The result is a roughly N-proportional gap in R-side
-working set.
-
-```{r mem-plot, fig.width = 7, fig.height = 4.2}
-ggplot(bench,
-       aes(x = sz_name, y = r_peak_mb, fill = backend)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
-  facet_wrap(~ paste("size", motif_size)) +
-  scale_fill_manual(values = c(igraph = "#888888", rust = "#d73027")) +
-  labs(x = "dataset size", y = "R-heap peak (MiB)",
-       title = "R-side memory peak (gc max-used)",
-       subtitle = "Rust kernel keeps the graph out of R memory") +
-  theme_minimal(base_size = 10)
-```
-
-The reported number is the maximum R heap used during the call (read
-from `gc()`'s `"max used"` column). It excludes whatever Rust's own
-allocator reserves for its CSR — that's a separate working set, far
-smaller than the equivalent `data.table` representation in R, but not
-visible to R's `gc()`.
-
-## 5. Where this matters in practice
-
-* **Hot inner loop in repeated analyses.** Permutation-based
-  enrichment (`smotif::test_motif_enrichment`) doesn't currently
-  re-enumerate motifs (it just relabels), but if you script your own
-  motif-recount-per-permutation, swapping the backend cuts wall time.
-* **Parquet pipelines from upstream tools.** If you're already writing
-  `nodes.parquet` and `edges.parquet` from a Python or Giotto pipeline,
-  `find_motifs_from_parquet()` lets you skip the R-side ingest
-  entirely. Useful when those files exist on object storage and you'd
-  rather not pull them through R's Arrow bindings.
-* **CI / batch jobs at scale.** The 30k benchmark runs in seconds with
-  the Rust backend on a single core; parallelism (next section) makes
-  ≥1M-cell jobs feasible inside R.
-
-## 6. Future improvements
-
-A few natural next steps, in rough order of payoff for the size of
-slides we expect to see:
-
-1. **Parallel enumeration** — the current Rust backend is
-   single-threaded. The size-3-closed and size-3-open kernels are
-   embarrassingly parallel over the outer vertex loop; wiring up
-   `rayon::into_par_iter` is a one-liner per kernel and should
-   give 4–8× on a typical laptop CPU.
-2. **Streaming size-4 incidence to disk.** Catalogs stay small even
-   at 1M cells, but the per-instance incidence table can balloon into
-   the hundreds of millions of rows. An `incidence_path = ...`
-   argument that streams parquet output (one batch per topology
-   class) keeps R's memory flat and makes downstream queries a
-   `arrow::open_dataset()` call.
-3. **Size 5+ motifs via ESU + color-coding.** The exhaustive
-   3-subgraph extension we use for size 4 doesn't generalize cleanly;
-   Wernicke's ESU enumerator with color-coding samples a controlled
-   fraction of the search space and is the standard approach for k≥5.
-4. **Per-sample meta-analysis in Rust.** `associate_genes(pooling = "per_sample")`
-   loops over samples in R today; pushing the Wilcoxon rank-sum down
-   to Rust (with sample-stratified rank arrays) avoids the
-   per-call extendr overhead.
-5. **Exact canonical labeling for size 4.** Today's `(degree, color)`
-   sort is approximate (collides on certain colored cycles). Bliss or
-   a hand-coded Schreier-Sims tailored to size 4 would close the gap
-   without the cost of a full nauty-style canonicalization.
-6. **GPU enumeration.** For very large slides, a CUDA / wgpu kernel
-   for triangle counting + per-pair color aggregation would push
-   throughput by another order of magnitude — useful once whole-organ
-   atlases (millions of cells per slide, dozens of slides) become
-   routine.
-
-The first two are the most concrete wins; everything below is
-research-tier work whose payoff depends on what biology people
-actually want to ask of these datasets.
+`r_peak_mb` is the R heap peak from `gc()`; it excludes Rust's own
+allocations.

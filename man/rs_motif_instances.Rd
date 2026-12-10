@@ -2,7 +2,8 @@
 % Please edit documentation in R/extendr-wrappers.R
 \name{rs_motif_instances}
 \alias{rs_motif_instances}
-\title{Internal FFI: vertices of instances belonging to named motif classes.}
+\title{Internal FFI: vertices of instances belonging to named motif classes, at
+most \code{max_per_class} of each (0 for no cap), sampled uniformly.}
 \usage{
 rs_motif_instances(
   n_nodes,
@@ -12,10 +13,12 @@ rs_motif_instances(
   edge_target,
   size,
   motif_ids,
-  max_per_class
+  max_per_class,
+  seed
 )
 }
 \description{
-Internal FFI: vertices of instances belonging to named motif classes.
+Internal FFI: vertices of instances belonging to named motif classes, at
+most \code{max_per_class} of each (0 for no cap), sampled uniformly.
 }
 \keyword{internal}

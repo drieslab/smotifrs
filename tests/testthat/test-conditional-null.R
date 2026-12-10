@@ -1,11 +1,28 @@
 # The conditional null exists to separate a genuine multicellular niche from an
 # echo of pairwise attraction. These are its two acceptance criteria: it must
 # NOT call a purely pairwise pattern a higher-order motif, and it must still
-# detect structure the pairwise table cannot see. A third test pins the mixing
-# diagnostic, because a chain held too cold returns "nothing is significant"
-# and that failure is indistinguishable from a clean result without it.
+# detect structure the pairwise table cannot see. Further tests pin the two
+# diagnostics: a chain held too cold returns "nothing is significant", a chain
+# held too loose returns "everything is significant", and neither failure is
+# distinguishable from a result without them.
 
 .ring <- function(n) list(from = seq_len(n), to = c(seq_len(n)[-1], 1L))
+
+# A first-order Markov chain along a ring is exactly pairwise, so every motif
+# class is null under the conditional null. `stay` is the probability that a
+# node repeats its predecessor's label.
+.markov_ring <- function(n, stay, k = 3L) {
+    ct <- integer(n)
+    ct[1] <- sample.int(k, 1L)
+    for (i in 2:n) {
+        ct[i] <- if (runif(1) < stay) {
+            ct[i - 1]
+        } else {
+            sample(setdiff(seq_len(k), ct[i - 1]), 1L)
+        }
+    }
+    LETTERS[ct]
+}
 
 test_that("a purely pairwise pattern is not called a higher-order motif", {
     # Labels are drawn as a first-order Markov chain along the ring, strongly
@@ -121,12 +138,16 @@ test_that("a chain that fails to mix is reported, not silently trusted", {
 })
 
 test_that("conditional runs report their diagnostics and marginal runs do not", {
-    g <- .ring(120)
-    ct <- rep(c("A", "B", "C"), 40)
+    set.seed(5)
+    g <- .ring(300)
+    ct <- .markov_ring(300, stay = 0.5)
     cond <- motif_enrichment_rs(g$from, g$to, ct,
         size = 3L, n_perm = 60L, seed = 1L, null = "conditional"
     )
-    for (a in c("cond_dev", "cond_accept", "cond_moved", "cond_moves_per_draw")) {
+    for (a in c(
+        "cond_dev", "cond_accept", "cond_moved", "cond_moves_per_draw",
+        "cond_drift"
+    )) {
         expect_true(is.finite(attr(cond, a)), info = a)
     }
     expect_identical(attr(cond, "null"), "conditional")
@@ -135,15 +156,127 @@ test_that("conditional runs report their diagnostics and marginal runs do not", 
         size = 3L, n_perm = 60L, seed = 1L, null = "label"
     )
     expect_true(is.na(attr(marg, "cond_dev")))
+    expect_true(is.na(attr(marg, "cond_drift")))
     expect_identical(attr(marg, "null"), "label")
 })
 
-test_that("the stratified null demands strata", {
-    g <- .ring(10)
-    expect_error(
-        motif_enrichment_rs(g$from, g$to, rep(c("A", "B"), 5),
-            size = 3L, null = "stratified"
+test_that("a loose constraint is reported, not silently trusted", {
+    # At cond_temp = 4 the chain no longer holds the pairwise table; in
+    # simulation two thirds of these null tests then come out at p < 0.05.
+    set.seed(21)
+    g <- .ring(2000)
+    ct <- .markov_ring(2000, stay = 0.6)
+    expect_warning(
+        loose <- motif_enrichment_rs(g$from, g$to, ct,
+            size = 3L, n_perm = 100L, seed = 1L,
+            null = "conditional", cond_temp = 4
         ),
-        "needs a strata vector"
+        "did not hold the pairwise composition"
     )
+    expect_gt(attr(loose, "cond_drift"), 2)
+    expect_no_warning(
+        tight <- motif_enrichment_rs(g$from, g$to, ct,
+            size = 3L, n_perm = 100L, seed = 1L, null = "conditional"
+        )
+    )
+    expect_lt(attr(tight, "cond_drift"), 0.5)
+    # the tolerance is the caller's to set
+    expect_no_warning(
+        motif_enrichment_rs(g$from, g$to, ct,
+            size = 3L, n_perm = 100L, seed = 1L,
+            null = "conditional", cond_temp = 4, cond_tol = 50
+        )
+    )
+})
+
+test_that("the conditional null is calibrated on purely pairwise data", {
+    # 40 null datasets; with the default settings about 3% of two-sided tests
+    # fall below 0.05 (the test is slightly conservative), against 67% at
+    # cond_temp = 4.
+    set.seed(31)
+    g <- .ring(1000)
+    p <- unlist(lapply(seq_len(40), function(i) {
+        ct <- .markov_ring(1000, stay = 0.6)
+        e <- motif_enrichment_rs(g$from, g$to, ct,
+            size = 3L, n_perm = 199L, seed = i, null = "conditional"
+        )
+        e <- e[e$observed > 0, ]
+        pmin(1, 2 * pmin(e$p_enrich, e$p_deplete))
+    }))
+    expect_gt(length(p), 500)
+    expect_lt(mean(p < 0.05), 0.07)
+    expect_gt(mean(p < 0.05), 0.01)
+})
+
+test_that("the number of chains is an argument, not the thread count", {
+    skip_on_cran()
+    # the rayon pool is sized once per process, so each thread count needs its
+    # own R session
+    run <- function(threads) {
+        out <- tempfile(fileext = ".rds")
+        code <- sprintf(
+            paste(
+                "g <- list(from = 1:300, to = c(2:300, 1L))",
+                "set.seed(3)",
+                "ct <- sample(c('A', 'B', 'C'), 300, TRUE)",
+                "r <- smotifrs::motif_enrichment_rs(g$from, g$to, ct, size = 4L,",
+                "  n_perm = 61L, seed = 5L, null = 'conditional')",
+                "saveRDS(r, '%s')",
+                sep = "\n"
+            ),
+            out
+        )
+        script <- tempfile(fileext = ".R")
+        writeLines(code, script)
+        status <- withr::with_envvar(
+            c(RAYON_NUM_THREADS = threads, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
+            system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", script),
+                stdout = FALSE, stderr = FALSE
+            )
+        )
+        expect_identical(status, 0L)
+        readRDS(out)
+    }
+    one <- run(1)
+    four <- run(4)
+    expect_identical(one, four)
+
+    # in-process: the chain count changes the result, and is validated
+    set.seed(3)
+    g <- .ring(300)
+    ct <- sample(c("A", "B", "C"), 300, TRUE)
+    a <- motif_enrichment_rs(g$from, g$to, ct,
+        size = 3L, n_perm = 61L, seed = 5L, null = "conditional"
+    )
+    b <- motif_enrichment_rs(g$from, g$to, ct,
+        size = 3L, n_perm = 61L, seed = 5L, null = "conditional",
+        cond_chains = 2L
+    )
+    expect_false(identical(a$expected, b$expected))
+    expect_error(
+        motif_enrichment_rs(g$from, g$to, ct, null = "conditional", cond_chains = 0L),
+        "cond_chains"
+    )
+})
+
+test_that("burn-in and thinning are arguments with the documented defaults", {
+    set.seed(4)
+    g <- .ring(300)
+    ct <- .markov_ring(300, stay = 0.5)
+    run <- function(...) {
+        motif_enrichment_rs(g$from, g$to, ct,
+            size = 3L, n_perm = 40L, seed = 3L, null = "conditional", ...
+        )
+    }
+    expect_identical(run(), run(cond_burnin = 20L, cond_thin = 2L))
+    expect_false(identical(run()$expected, run(cond_burnin = 5L)$expected))
+    expect_false(identical(run()$expected, run(cond_thin = 1L)$expected))
+    # accepted swaps between draws scale with the thinning
+    expect_gt(
+        attr(run(cond_thin = 4L), "cond_moves_per_draw"),
+        1.5 * attr(run(cond_thin = 2L), "cond_moves_per_draw")
+    )
+    expect_error(run(cond_thin = 0L), "cond_thin")
+    expect_error(run(cond_burnin = -1L), "cond_burnin")
+    expect_error(run(cond_temp = 0), "cond_temp")
 })

@@ -1,12 +1,13 @@
 Package: smotifrs
-Title: Rust backend for smotif motif enumeration
-Version: 0.2.1
+Title: Rust backend for smotif motif enrichment
+Version: 0.3.0
 Authors@R: 
     person("Ruben", "Dries", , "rdries@bu.edu", role = c("aut", "cre"))
-Description: Drop-in Rust acceleration for the smotif R package: parallel
-    enumeration of size-2 / size-3 / size-4 multi-cellular motifs in
-    spatial omics graphs, plus direct parquet I/O for million-cell
-    datasets. Distributed as pre-compiled binaries via R-universe.
+Description: Rust kernels for the smotif R package: parallel enumeration
+    of size-2 / size-3 / size-4 multi-cellular motifs in spatial omics
+    graphs, permutation nulls for their enrichment, and direct reading of
+    disk-backed edge stores and Arrow streams for million-cell datasets.
+    Distributed as pre-compiled binaries via R-universe.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
@@ -18,16 +19,15 @@ Imports:
     data.table
 Suggests:
     arrow,
-    FNN,
     GiottoDisk,
     igraph,
     ggplot2,
     knitr,
     nanoarrow,
     rmarkdown,
-    smotif,
+    smotif (>= 0.3.0),
     testthat (>= 3.0.0),
     withr
 VignetteBuilder: knitr
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.1

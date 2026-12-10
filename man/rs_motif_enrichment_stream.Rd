@@ -13,7 +13,10 @@ rs_motif_enrichment_stream(
   n_perm,
   seed,
   null_kind,
-  cond_temp
+  cond_temp,
+  cond_chains,
+  cond_burnin,
+  cond_thin
 )
 }
 \description{

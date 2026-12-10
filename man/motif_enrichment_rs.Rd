@@ -15,7 +15,11 @@ motif_enrichment_rs(
   null = c("label", "stratified", "conditional"),
   cond_temp = 1,
   strata = NULL,
-  anchored_on = NULL
+  anchored_on = NULL,
+  cond_chains = 4L,
+  cond_burnin = 20L,
+  cond_thin = 2L,
+  cond_tol = 0.5
 )
 }
 \arguments{
@@ -23,7 +27,9 @@ motif_enrichment_rs(
 Direction is ignored and duplicate or reversed edges are collapsed.}
 
 \item{cell_type}{factor or character vector of cell type labels, one per
-node, in node-index order.}
+node, in node-index order. Unused factor levels are dropped. The number of
+cell types is limited by the size of the class table: 4096 at size 2, 203
+at size 3 and 40 at size 4.}
 
 \item{n_nodes}{number of nodes. Defaults to \code{length(cell_type)}.}
 
@@ -31,15 +37,16 @@ node, in node-index order.}
 
 \item{n_perm}{number of label permutations.}
 
-\item{seed}{integer seed. Results depend only on \verb{(seed, draw index)}, never
-on thread scheduling.}
+\item{seed}{integer seed. Results depend only on the seed and the arguments,
+never on the number of threads or their scheduling. R's own random number
+stream is not touched.}
 
 \item{null}{which null to test against.
 \itemize{
 \item \code{"label"} shuffles labels over all nodes. Answers "is this motif more
 common than the tissue's cell type composition implies".
 \item \code{"stratified"} shuffles only within \code{strata}, preserving each stratum's
-composition exactly.
+composition exactly. \code{strata} is required.
 \item \code{"conditional"} holds the observed \strong{pairwise} edge-type composition
 and randomizes everything else, so a size-3 or size-4 motif that is
 still enriched is enriched \emph{beyond} what its constituent pairs already
@@ -48,34 +55,53 @@ enriched, and the higher-order signal cannot be separated from an echo
 of the pairwise one.
 }
 
-The conditional null conditions by tolerance, not exactly: a Metropolis
-chain over label swaps holds the pairwise table close rather than pinning
-it. Three attributes report what the chain actually did -- \code{cond_dev} (the
-table deviation, as a fraction of all edges), \code{cond_accept} (acceptance
-rate) and \code{cond_moved} (mean fraction of labels displaced from the observed
-assignment). Report them rather than assuming the constraint held.
+The conditional null conditions by tolerance, not exactly: \code{cond_chains}
+independent Metropolis chains over label swaps hold the pairwise table
+close rather than pinning it. See the section on its diagnostics.}
 
-Watch \code{cond_moved} in particular. A chain held too cold barely moves, so
-every draw is essentially the observed data and \emph{everything} comes back
-non-significant -- a failure that looks like a clean result. Below 5\%
-displacement this warns.}
+\item{cond_temp}{Metropolis temperature for \code{null = "conditional"}, in edges
+of pairwise-table deviation. Lower holds the table tighter but mixes more
+slowly. The default of 1 is the calibrated setting; raising it loosens the
+constraint and, once the null's pairwise table drifts away from the
+observed one, produces false positives (see \code{cond_tol}).}
 
-\item{cond_temp}{Metropolis temperature for \code{null = "conditional"}. Lower
-holds the pairwise table tighter but mixes more slowly.}
-
-\item{strata}{optional factor or integer vector, one per node. Required for
-\code{null = "stratified"}. When given, labels are only exchanged between nodes
-sharing a stratum, which preserves each stratum's cell type composition
-exactly.}
+\item{strata}{factor or integer vector, one per node, for
+\code{null = "stratified"} (and only then: supplying it with another null is an
+error). Labels are exchanged only between nodes sharing a stratum, which
+preserves each stratum's cell type composition exactly. A node whose
+stratum is \code{NA} keeps its label in every draw.}
 
 \item{anchored_on}{optional integer vector of 1-based node indices.
 Enumeration is restricted to subgraphs containing at least one of them.}
+
+\item{cond_chains}{number of independent chains the conditional null runs.
+The \code{n_perm} draws are split evenly over them. It is part of the result:
+for a given seed the output depends on \code{cond_chains} but never on the
+number of threads.}
+
+\item{cond_burnin}{swap proposals per node a chain makes before its first
+draw.}
+
+\item{cond_thin}{swap proposals per node a chain makes between consecutive
+draws.}
+
+\item{cond_tol}{tolerance on \code{cond_drift} above which the conditional null
+warns that it did not hold the pairwise table. In simulations of purely
+pairwise structure, runs with a drift below 0.5 were calibrated (2-4\% of
+tests at p < 0.05) and runs above it were not (16\% and up).}
 }
 \value{
 a \code{data.table}, one row per motif class, with columns \code{motif_id},
 \code{topology}, \code{size}, \code{color_tuple} (a list column of labels in canonical
-orbit order), \code{observed}, \code{expected}, \code{sd_null}, \code{z}, \code{fold}, \code{p_enrich},
-\code{p_deplete} and \code{p_adj}. \code{n_instances} is attached as an attribute.
+orbit order), \code{observed}, \code{expected} (mean of the null counts), \code{sd_null}
+(their sample standard deviation), \code{z}, \code{fold}, \code{p_enrich}, \code{p_deplete}
+and \code{p_adj}. \code{z} is \code{NA} when the null never varies and \code{fold} is \code{NA}
+when the null mean is 0, rather than an arbitrarily large number. The
+p-values use the "+1" permutation estimator; \code{p_adj} is the
+Benjamini-Hochberg adjustment, across all classes, of the two-sided p
+\code{min(1, 2 * min(p_enrich, p_deplete))}. Rows are ordered by \code{p_adj}, then
+by decreasing \code{z}. \code{n_instances}, \code{n_perm} and \code{null} are attached as
+attributes.
 
 Positions within \code{color_tuple} are structural roles, not an arbitrary
 sort, so \code{A-B-B} and \code{B-A-A} are different motifs. The first position is
@@ -87,10 +113,10 @@ interchangeable within their degree class.
 }
 \description{
 Enumerates every connected induced subgraph of the given size, then tests
-each colored motif class against a label-permutation null. Enumeration
-happens once and each permutation is a relabel-and-count over the fixed
-instance set, so per-instance data never reaches R and the cost of the null
-is integer arithmetic rather than string construction.
+each colored motif class against a permutation null. Enumeration happens
+once and each null draw is a relabel-and-count over the fixed instance set,
+so per-instance data never reaches R and the cost of the null is integer
+arithmetic rather than string construction.
 }
 \details{
 The graph is supplied as plain vectors rather than as any package's graph
@@ -98,6 +124,36 @@ class, so callers outside \pkg{smotif} can use it directly. Cell types are
 passed as a factor (or coerced to one), which fixes the level ordering on the
 R side -- the backend never applies its own collation.
 }
+\section{Diagnostics of the conditional null}{
+
+Attributes on the result report what the chains actually did; report them
+rather than assuming the constraint held.
+\itemize{
+\item \code{cond_drift}: for each pair of cell types, how far the \emph{mean} number of
+edges of that type across the null draws is from the observed number, in
+units of \code{sqrt(observed)} (the scale on which counts of that size
+fluctuate); the attribute is the largest such value over all pairs. A null
+that conditions on the pairwise table has a drift near 0. When it exceeds
+\code{cond_tol} the null layouts have systematically different pairwise
+composition from the data, the test is no longer "beyond pairwise", and a
+warning is raised. This happens when \code{cond_temp} is too high for how
+strongly the cell types attract or avoid each other: the more
+assortative the tissue, the lower the temperature has to be, and the
+default of 1 is too high for strongly segregated cell types. Lower
+\code{cond_temp} until the warning goes, and raise \code{cond_thin} if the chains
+then mix poorly.
+\item \code{cond_dev}: mean absolute deviation of the pairwise table from the
+observed one, as a fraction of all edges.
+\item \code{cond_accept}, \code{cond_moved}, \code{cond_moves_per_draw}: acceptance rate, mean
+fraction of labels displaced from the observed assignment, and accepted
+swaps between consecutive draws. A chain held too cold barely moves, so
+every draw is essentially the observed data and \emph{everything} comes back
+non-significant -- a failure that looks like a clean result. A warning is
+raised when there are fewer than 0.25 accepted swaps per node between
+draws and fewer than 25\% of labels are displaced.
+}
+}
+
 \examples{
 # a 6-cycle alternating between two cell types
 from <- c(1L, 2L, 3L, 4L, 5L, 6L)

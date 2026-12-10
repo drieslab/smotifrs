@@ -11,7 +11,8 @@ motif_instances_rs(
   motif_ids,
   n_nodes = NULL,
   size = 3L,
-  max_per_class = 5000
+  max_per_class = 5000,
+  seed = 1L
 )
 }
 \arguments{
@@ -19,7 +20,9 @@ motif_instances_rs(
 Direction is ignored and duplicate or reversed edges are collapsed.}
 
 \item{cell_type}{factor or character vector of cell type labels, one per
-node, in node-index order.}
+node, in node-index order. Unused factor levels are dropped. The number of
+cell types is limited by the size of the class table: 4096 at size 2, 203
+at size 3 and 40 at size 4.}
 
 \item{motif_ids}{character vector of \code{motif_id} values from
 \code{\link[=motif_enrichment_rs]{motif_enrichment_rs()}}.}
@@ -28,12 +31,20 @@ node, in node-index order.}
 
 \item{size}{motif size: 2, 3 or 4.}
 
-\item{max_per_class}{cap on instances returned per class. \code{Inf} for no cap.}
+\item{max_per_class}{cap on the instances returned for each class, applied
+to every class separately; \code{Inf} for no cap. A class with more instances
+than the cap is represented by a uniform random sample of them, so the
+returned instances are spread over the tissue the way the full set is.}
+
+\item{seed}{integer seed for that sample. R's own random number stream is
+not touched.}
 }
 \value{
 a \code{data.table} with \code{motif_id}, \code{instance}, \code{slot} (the structural
 position within the motif, 1-based) and \code{node} (the 1-based node index),
-in long form -- \code{k} rows per instance.
+in long form -- \code{k} rows per instance. The attribute \code{"totals"} is a
+\code{data.table} with one row per requested class: \code{motif_id}, \code{n_total} (the
+true number of instances in the graph) and \code{n_returned}.
 }
 \description{
 Returns the cells making up each occurrence of the named motif classes.
@@ -41,14 +52,15 @@ Returns the cells making up each occurrence of the named motif classes.
 \details{
 Deliberately narrow. \code{\link[=motif_enrichment_rs]{motif_enrichment_rs()}} never returns per-instance data
 because at size 4 on a real dataset that is tens of millions of rows; this
-returns instances for \emph{named classes only}, so the output is bounded by those
-classes' observed counts. Pick the motifs worth looking at first, then ask
-for their instances.
+returns instances for \emph{named classes only}. Pick the motifs worth looking at
+first, then ask for their instances.
 }
 \examples{
 from <- c(1L, 2L, 3L, 4L, 5L, 6L)
 to <- c(2L, 3L, 4L, 5L, 6L, 1L)
 ct <- rep(c("A", "B"), 3)
 e <- motif_enrichment_rs(from, to, ct, size = 3L, n_perm = 19L)
-motif_instances_rs(from, to, ct, size = 3L, motif_ids = e$motif_id[1])
+inst <- motif_instances_rs(from, to, ct, size = 3L, motif_ids = e$motif_id[1])
+inst
+attr(inst, "totals")
 }
